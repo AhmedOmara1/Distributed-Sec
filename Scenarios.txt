@@ -1,0 +1,60 @@
+Preparation Before the Demo
+Make sure Docker Desktop is running.
+In Terminal 1, run: docker compose up -d
+Have Terminal 2 ready to run: node server.js
+Have Terminal 3 ready to run: node worker.js
+Open a text editor or a 4th terminal window with the PowerShell commands ready to copy-paste.
+Scenario 1 – Normal Processing
+Goal: Show a ticket flowing gracefully from the API through RabbitMQ to the Worker.
+
+Action: Start the system.
+You do: Run node server.js in Terminal 2. Run node worker.js in Terminal 3.
+Action: Submit a ticket.
+You do: Paste this into your 4th PowerShell window:
+powershell
+Invoke-RestMethod -Uri "http://localhost:3000/tickets" -Method Post -ContentType "application/json" -Body '{"requester_name":"Ali Hassan","requester_email":"ali@example.com","title":"Login Issue","description":"Cannot access portal","category":"technical"}'
+ Action: Message appears in queue & worker processes ticket.
+You say: "You can see the API instantly returned a successful 201 Created response. Now, if we look at Terminal 3, the worker instantly picked up Ticket #1, simulated 3 seconds of work, and successfully processed it."
+Scenario 2 – Worker Unavailable
+Goal: Show that RabbitMQ holds onto messages (decoupling) if the backend worker crashes or is taken offline for maintenance.
+
+Action: Stop worker.
+You do: Go to Terminal 3 (running node worker.js) and press CTRL + C to kill the worker.
+Instructor Action: Submit tickets.
+You do: Run the ticket submission command from Scenario 1 two or three times.
+You say: "I'm submitting tickets while the backend worker is dead. The API is still incredibly fast and accepting tickets because it only has to talk to the message queue, not the database directly."
+ Action: Messages stay in queue.
+You do: Run this command to show the queue length:
+powershell
+docker exec dist-rabbitmq-1 rabbitmqctl list_queues name messages consumers
+You say: "As you can see, there are 3 messages safely waiting in the ticket_queue."
+ Action: Restart worker.
+You do: Run node worker.js in Terminal 3 again.
+You say: "Now I'll bring the worker back online. Notice how it immediately drains the 3 tickets from the queue and processes them one by one."
+Scenario 3 – Slow Worker
+Goal: Show how asynchronous processing prevents the system from getting overwhelmed under heavy load.
+
+Action: Simulate delay.
+You say: "The worker is already hardcoded to take 3 seconds per ticket to simulate a slow database or heavy processing task."
+Instructor Action: Submit many tickets.
+You do: Paste this loop into your PowerShell window to rapidly submit 10 tickets:
+powershell
+for ($i=1; $i -le 10; $i++) { $body = @{ requester_name="User $i"; requester_email="test@test.com"; title="Issue $i"; description="Test"; category="technical" } | ConvertTo-Json; Invoke-RestMethod -Uri "http://localhost:3000/tickets" -Method Post -ContentType "application/json" -Body $body | Out-Null; Write-Host "Submitted Ticket $i" }
+ Action: Queue length increases.
+You say: "I just submitted 10 tickets in 1 second. Because the worker takes 3 seconds per ticket, it cannot keep up."
+You do: Run the queue check command again:
+powershell
+docker exec dist-rabbitmq-1 rabbitmqctl list_queues name messages consumers
+You say: "You can see the queue length has increased to hold the backlog, preventing our API from crashing or dropping requests."
+Scenario 4 – Failure Handling
+Goal: Show that eventually consistent systems can gracefully handle and log errors without losing the original request data.
+
+Action: Simulate worker errors.
+You say: "The worker is configured with a 20% random failure rate to simulate unexpected errors."
+ Action: Tickets marked as failed.
+You do: Let the worker finish processing the 10 tickets from Scenario 3. Because there is a 20% failure rate, 1 or 2 of them will have failed.
+You say: "As you can see in Terminal 3, a couple of tickets hit the simulated failure. Let's check the database."
+You do: Run this command to check the database status:
+powershell
+docker exec dist-postgres-1 psql -U user -d tickets_db -c "SELECT id, requester_name, status, error_message FROM tickets ORDER BY id DESC LIMIT 10;"
+You say: "The database shows that the successful tickets are marked completed, but the ones that failed are marked failed and the exact error message is safely stored so a support agent can investigate what went wrong."

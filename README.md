@@ -1,90 +1,73 @@
-# Distributed Support Ticket Platform - Setup Guide
+# Distributed Support Ticket Platform
 
-This project demonstrates a distributed support ticket processing platform using RabbitMQ, PostgreSQL, Express, and Node.js.
+Welcome to the Distributed Support Ticket Platform! This project shows how large systems handle tasks in the background using message queues instead of doing everything at once.
 
-## Prerequisites
+## What You Need to Run This
+Before starting, make sure your computer has:
+1. **Node.js**: The program that runs the code.
+2. **Docker Desktop**: The program that runs our databases (PostgreSQL and RabbitMQ). Make sure Docker is open and running!
 
-To run this project on a new PC, you **must** have the following installed:
-1. **[Node.js](https://nodejs.org/)** (v18 or higher recommended)
-2. **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** (Must be installed and **Running**)
-3. **Git** (optional, but helpful for cloning the code)
+---
 
-## Step 1: Clone or Copy the Code
+## 🚀 How to Start the System
 
-Copy the entire project folder to the new PC. The folder should contain:
-- `server.js` (The API Producer)
-- `worker.js` (The Consumer Service)
-- `db.js` (Database connection logic)
-- `docker-compose.yml` (Infrastructure setup)
-- `.env` (Environment variables)
-- `package.json` & `package-lock.json` (Node.js dependencies)
-
-## Step 2: Install Node Dependencies
-
-Open a terminal (Command Prompt, PowerShell, or Git Bash) inside the project folder and run:
-
+### Step 1: Install the Code Packages
+Open a terminal in this folder and type:
 ```bash
 npm install
 ```
 
-## Step 3: Start the Databases (PostgreSQL & RabbitMQ)
-
-Ensure **Docker Desktop is open and running**. Then, in the same terminal, start the background infrastructure:
-
+### Step 2: Start the Databases
+In the same terminal, start the background databases (PostgreSQL and RabbitMQ) by typing:
 ```bash
 docker compose up -d
 ```
-*(Note: It may take a couple of minutes the first time as it downloads the database images).*
+*(If it's your first time, wait a minute for it to finish downloading).*
 
-## Step 4: Run the Demonstration Scenarios
+### Step 3: Open Two Terminals
+You need two different terminal windows open side-by-side:
+- **Terminal 1 (The API Server)**: Type `node server.js`
+- **Terminal 2 (The Background Worker)**: Type `node worker.js`
 
-You will need **two separate terminal windows** open side-by-side to see the Producer (API) and Consumer (Worker) interact.
+You are now ready to demonstrate the 4 scenarios!
 
-### 📝 Scenario 1: Normal Processing
-1. In Terminal 1, start the API server:
-   ```bash
-   node server.js
-   ```
-2. In Terminal 2, start the worker:
-   ```bash
-   node worker.js
-   ```
-3. Use a tool like **Postman** or **PowerShell** to submit a test ticket to the API (`http://localhost:3000/tickets`):
-   **PowerShell Example:**
+---
+
+## 🎬 Demonstration Guide for the Instructor
+
+Here are the 4 scenarios your instructor asked for, and exactly how to show them. Keep both Terminal 1 and Terminal 2 visible.
+
+### Scenario 1: Normal Processing
+**The Goal:** Show a single ticket being created and processed instantly.
+1. Open a **3rd Terminal** (PowerShell).
+2. Copy and paste this command to submit a ticket:
    ```powershell
-   Invoke-RestMethod -Uri "http://localhost:3000/tickets" -Method Post -ContentType "application/json" -Body '{"requester_name":"Test User","requester_email":"test@example.com","title":"Test Issue","description":"Description","category":"technical"}'
+   Invoke-RestMethod -Uri "http://localhost:3000/tickets" -Method Post -ContentType "application/json" -Body '{"requester_name":"Ali Hassan","requester_email":"ali@example.com","title":"Login Issue","description":"Cannot access portal","category":"technical"}'
    ```
-4. Watch Terminal 2 to see the worker pick up and process the ticket!
+3. Look at **Terminal 2**. You will see the worker instantly pick up "Ticket 1", wait 3 seconds, and say "processed successfully". 
 
----
+### Scenario 2: Worker Unavailable
+**The Goal:** Show that if the worker breaks or goes offline, we don't lose the tickets. They stay safely in the queue until the worker comes back.
+1. In **Terminal 2**, press `CTRL+C` to kill the background worker. 
+2. In your 3rd Terminal, paste the ticket submission command from Scenario 1 a few times to create 3 new tickets.
+3. Look! The API is still accepting tickets, but no workers are processing them. They are sitting in the RabbitMQ queue.
+4. **Restart the worker** by typing `node worker.js` in Terminal 2 again. 
+5. Watch the worker instantly grab all 3 waiting tickets and start processing them!
 
-### 🛑 Scenario 2: Worker Unavailable
-1. Stop the worker in Terminal 2 by pressing `CTRL+C`.
-2. Submit 2-3 new tickets using the PowerShell command from Scenario 1.
-3. Notice that the tickets stay in a "queued" state and are not processed.
-4. Restart the worker (`node worker.js`) in Terminal 2 and watch it instantly drain the accumulated backlog from RabbitMQ!
-
----
-
-### 🐢 Scenario 3: Slow Worker
-1. Keep both the Server and Worker running.
-2. The worker is hardcoded to simulate a 3-second delay per ticket.
-3. Open a 3rd Terminal and submit 10 tickets rapidly:
-   **PowerShell Example:**
+### Scenario 3: Slow Worker
+**The Goal:** Show that a massive spike in tickets won't break the system, the queue will just grow and the worker will catch up.
+1. Leave the worker running in Terminal 2. 
+2. We are going to submit 10 tickets extremely fast (10 tickets in 1 second). Run this code in your 3rd Terminal:
    ```powershell
    for ($i=1; $i -le 10; $i++) { $body = @{ requester_name="User $i"; requester_email="test@test.com"; title="Issue $i"; description="Test"; category="technical" } | ConvertTo-Json; Invoke-RestMethod -Uri "http://localhost:3000/tickets" -Method Post -ContentType "application/json" -Body $body | Out-Null; Write-Host "Submitted Ticket $i" }
    ```
-4. Watch Terminal 2 process them one by one, keeping them safely buffered in RabbitMQ while it catches up.
+3. Watch **Terminal 2**. Because the worker takes 3 seconds per ticket, it can't keep up. But the system doesn't crash! It just adds them to the queue and processes them slowly one by one.
 
----
-
-### 💥 Scenario 4: Failure Handling
-The worker script (`worker.js`) has a built-in 20% simulated failure rate.
-1. Submit multiple tickets.
-2. Watch Terminal 2 until you see an error: `Ticket #X processing failed: Random simulated failure occurred`.
-3. The worker handles this gracefully and marks the ticket as `failed` in the PostgreSQL database.
-
-## Troubleshooting
-
-- **Database Connection Error (`28P01` / Password Auth Failed)**: This means your PC might already have PostgreSQL running on port 5432. We mapped the Docker port to `5433` in `docker-compose.yml` and `.env` to avoid this. If it still fails, run `docker compose down -v` and then `docker compose up -d` to recreate the fresh database.
-- **Docker Desktop**: If `docker compose` says "error during connect" or "file specified", make sure Docker Desktop is launched and the whale icon is in your system tray.
+### Scenario 4: Failure Handling
+**The Goal:** Real systems have random errors. We simulate a 20% random error rate to show what happens when a ticket fails.
+1. By the time the 10 tickets from Scenario 3 finish, you will likely see a red error in Terminal 2 saying: `Random simulated failure occurred`.
+2. To prove the system recorded this failure gracefully, run this database check in your 3rd Terminal:
+   ```powershell
+   docker exec dist-postgres-1 psql -U user -d tickets_db -c "SELECT id, requester_name, status, error_message FROM tickets ORDER BY id;"
+   ```
+3. Point out to your instructor that the successful tickets say `completed`, but the failed tickets say `failed` and have safely recorded the error message!
